@@ -1,11 +1,13 @@
 import { TestRow, RequestOptions } from '../types';
 import { buildObjectFromPaths } from './jsonPathMapper';
+import { loadTemplate } from './templateLoader';
 import { getConfig } from '../config/environments';
 
 export function buildRequest(row: TestRow, token: string): RequestOptions {
   const { baseUrl, authType } = getConfig();
   const extraHeaders = buildObjectFromPaths(row, '$.headers') as Record<string, string>;
-  const body = buildObjectFromPaths(row, '$.body');
+  const baseBody = row.templateFile ? loadTemplate(row.templateFile) : {};
+  const body = buildObjectFromPaths(row, '$.body', baseBody);
   const hasBody = Object.keys(body).length > 0;
 
   const authHeader: Record<string, string> =

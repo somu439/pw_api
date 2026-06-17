@@ -5,7 +5,8 @@ export interface TestRow {
   endpoint: string;
   expectedStatus: number;
   tags: string;
-  [jsonPath: string]: string | number;
+  templateFile?: string;
+  [jsonPath: string]: string | number | undefined;
 }
 
 export interface EnvConfig {

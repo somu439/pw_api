@@ -18,6 +18,11 @@ A data-driven API test framework built with **Playwright** and **TypeScript**. T
   - [GET example](#get-example)
   - [POST example](#post-example)
   - [DELETE example](#delete-example)
+- [JSON request templates](#json-request-templates)
+  - [How templates work](#how-templates-work)
+  - [Creating a template](#creating-a-template)
+  - [Using a template in Excel](#using-a-template-in-excel)
+  - [POST with template example](#post-with-template-example)
 - [Folder structure](#folder-structure)
 - [Reporting](#reporting)
 
@@ -26,10 +31,12 @@ A data-driven API test framework built with **Playwright** and **TypeScript**. T
 ## How it works
 
 ```
-Excel sheet  →  readSheet()  →  createApiTestSuite()  →  Playwright test runner
+Excel sheet  →  readSheet()  →  buildRequest()  →  createApiTestSuite()  →  Playwright test runner
+                                      ↑
+                              JSON template (optional)
 ```
 
-Each row in the Excel sheet is one test case. The framework reads the row, builds the HTTP request, fires it, and asserts the status code and any response fields you declare — all without writing test logic by hand.
+Each row in the Excel sheet is one test case. The framework reads the row, optionally loads a JSON template as the base request body, applies any non-empty `$.body.*` cell values as overrides, then fires the request and asserts the status code and any response fields you declare — all without writing test logic by hand.
 
 ---
 
@@ -208,11 +215,12 @@ npm test -- --grep users
 | `endpoint` | Yes | Path appended to `BASE_URL`. Example: `/users` or `/users/42` |
 | `expectedStatus` | Yes | Expected HTTP status code. Example: `200`, `201`, `404` |
 | `tags` | No | Comma-separated tag names for filtering. Example: `smoke,regression` |
-| `$.body.<field>` | No | Request body field. Supports nested paths. Example: `$.body.address.city` |
+| `templateFile` | No | JSON template filename from `src/data/templates/`. Example: `create_booking.json`. See [JSON request templates](#json-request-templates). |
+| `$.body.<field>` | No | Request body field. Overrides the template value when a template is used. Supports nested paths. Example: `$.body.address.city` |
 | `$.headers.<key>` | No | Extra request header. Example: `$.headers.X-Correlation-Id` |
 | `$.response.<path>` | No | Asserts a field in the JSON response body. Example: `$.response.name` |
 
-Leave any unused cell blank — the framework skips empty values automatically.
+Leave any unused cell blank — the framework skips empty values automatically. When a `templateFile` is set, blank `$.body.*` cells leave the template's default value untouched.
 
 ---
 
@@ -255,6 +263,78 @@ DELETE requests typically have no body. Leave all `$.body.*` cells blank.
 
 ---
 
+## JSON request templates
+
+For POST, PUT, and PATCH requests that send a body, you can define a JSON file as the default payload. Each test row then only specifies the fields that differ from that default — everything else is inherited from the template.
+
+### How templates work
+
+1. The `templateFile` column in a row names a file in `src/data/templates/` (e.g. `create_booking.json`).
+2. The framework loads that file and uses it as the base request body.
+3. Any non-empty `$.body.*` cell in the same row **overrides** the matching field in the template.
+4. Empty `$.body.*` cells are ignored — the template's default value is kept as-is.
+5. Rows with no `templateFile` build the body purely from `$.body.*` columns (original behaviour, still fully supported).
+
+### Creating a template
+
+Add a JSON file to `src/data/templates/`. Name it to reflect the operation it represents.
+
+```json
+// src/data/templates/create_booking.json
+{
+  "firstname": "John",
+  "lastname": "Doe",
+  "totalprice": 100,
+  "depositpaid": true,
+  "bookingdates": {
+    "checkin": "2025-01-01",
+    "checkout": "2025-01-07"
+  },
+  "additionalneeds": "Breakfast"
+}
+```
+
+```json
+// src/data/templates/update_booking.json
+{
+  "firstname": "Jane",
+  "lastname": "Smith",
+  "totalprice": 200,
+  "depositpaid": false,
+  "bookingdates": {
+    "checkin": "2025-06-01",
+    "checkout": "2025-06-10"
+  },
+  "additionalneeds": "Lunch"
+}
+```
+
+You can have as many templates as you like — one per operation, or one per scenario family. Each test row picks exactly one.
+
+### Using a template in Excel
+
+Add the `templateFile` column to your sheet and fill it in per row. Only include `$.body.*` columns for the fields you want to override.
+
+### POST with template example
+
+| testId | description | method | endpoint | expectedStatus | templateFile | $.body.firstname | $.body.totalprice | $.body.bookingdates.checkin | tags |
+|---|---|---|---|---|---|---|---|---|---|
+| TC_BK_001 | Create booking with defaults | POST | /booking | 201 | create_booking.json | | | | smoke |
+| TC_BK_002 | Create booking – override name | POST | /booking | 201 | create_booking.json | Alice | | 2025-03-01 | smoke,regression |
+| TC_BK_003 | Update booking price only | PUT | /booking/1 | 200 | update_booking.json | | 500 | | regression |
+
+- **TC_BK_001** sends the entire `create_booking.json` body unchanged.
+- **TC_BK_002** sends `create_booking.json` with `firstname` overridden to `Alice` and `checkin` overridden to `2025-03-01`. All other fields come from the template.
+- **TC_BK_003** sends `update_booking.json` with only `totalprice` changed to `500`.
+
+> **Tip:** Override the `TEMPLATES_DIR` environment variable to point to a different templates directory without changing any code.
+
+```env
+TEMPLATES_DIR=/absolute/path/to/your/templates
+```
+
+---
+
 ## Folder structure
 
 ```
@@ -265,12 +345,16 @@ DELETE requests typically have no body. Leave all `$.body.*` cells blank.
 │   ├── config/
 │   │   └── environments.ts        # Reads ENV + .env variables
 │   ├── data/
-│   │   └── excel/
-│   │       └── testdata.xlsx      # All test data lives here
+│   │   ├── excel/
+│   │   │   └── testdata.xlsx      # All test data lives here
+│   │   └── templates/             # JSON request body templates
+│   │       ├── create_booking.json
+│   │       └── update_booking.json
 │   ├── helpers/
 │   │   ├── excelReader.ts         # Loads a sheet from the workbook
-│   │   ├── jsonPathMapper.ts      # Converts $.body.* columns to nested objects
-│   │   ├── requestBuilder.ts      # Assembles the HTTP request
+│   │   ├── jsonPathMapper.ts      # Converts $.body.* columns to nested objects; merges with template base
+│   │   ├── requestBuilder.ts      # Assembles the HTTP request (loads template when templateFile is set)
+│   │   ├── templateLoader.ts      # Reads a JSON template file from src/data/templates/
 │   │   └── testRunner.ts          # createApiTestSuite() — the reusable test factory
 │   └── types/
 │       └── index.ts               # Shared TypeScript interfaces
