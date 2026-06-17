@@ -1,0 +1,31 @@
+{
+  "name": "api_jun15",
+  "version": "1.0.0",
+  "description": "API automation framework using Playwright + TypeScript with Excel-driven test data",
+  "main": "index.js",
+  "scripts": {
+    "test": "playwright test",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:regression": "playwright test --grep @regression",
+    "test:env": "ENV=${ENV:-dev} playwright test",
+    "report": "npx allure generate allure-results --clean -o allure-report && npx allure open allure-report",
+    "create-data": "ts-node --project tsconfig.json scripts/createTestData.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@playwright/test": "^1.61.0",
+    "allure-js-commons": "^3.10.0",
+    "allure-playwright": "^3.10.0",
+    "dotenv": "^17.4.2",
+    "lodash": "^4.18.1",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@types/lodash": "^4.17.24",
+    "@types/node": "^25.9.3",
+    "allure-commandline": "^2.42.1"
+  }
+}
